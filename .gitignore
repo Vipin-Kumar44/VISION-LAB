@@ -1,0 +1,7 @@
+backend/.venv/
+node_modules/
+__pycache__/
+*.pyc
+dist/
+.env
+uploads_tmp/

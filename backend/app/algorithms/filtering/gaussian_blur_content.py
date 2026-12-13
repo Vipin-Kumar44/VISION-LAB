@@ -1,0 +1,111 @@
+"""Metadata and educational copy for Gaussian Blur (separate from the algorithm itself)."""
+from __future__ import annotations
+
+from ...core.registry import AlgorithmMeta, ParamDef, ParamOption, StageDef
+
+BORDER_MODES = {
+    "reflect101": {"np_mode": "reflect", "label": "Reflect 101 (default)",
+                   "description": "The image is mirrored about its edge pixel without repeating it (… c b | a b c …). This is OpenCV's default border."},
+    "replicate": {"np_mode": "edge", "label": "Replicate",
+                  "description": "The edge pixel is copied outward (… a a a | a b c …)."},
+    "reflect": {"np_mode": "symmetric", "label": "Reflect",
+                "description": "The image is mirrored including the edge pixel (… c b a | a b c …)."},
+    "constant": {"np_mode": "constant", "label": "Constant zero (black)",
+                 "description": "Everything outside the image counts as 0 (black), which darkens borders."},
+    "wrap": {"np_mode": "wrap", "label": "Wrap around",
+             "description": "The image is tiled: the left edge continues from the right edge and vice-versa."},
+}
+
+EQUATIONS = {
+    "gaussian": r"G(x,y)=\frac{1}{2\pi\sigma_x\sigma_y}\exp\!\left(-\left(\frac{x^{2}}{2\sigma_x^{2}}+\frac{y^{2}}{2\sigma_y^{2}}\right)\right)",
+    "normalise": r"K(i,j)=\frac{G(i,j)}{\sum_{u,v}G(u,v)}\;\Rightarrow\;\sum K=1",
+    "convolution": r"S(x,y)=\sum_{j=-r}^{r}\sum_{i=-r}^{r}K(i,j)\,I(x+i,\,y+j)",
+    "output": r"O(x,y)=\operatorname{clip}_{[0,255]}\!\big(\operatorname{round}(S(x,y))\big)",
+    "separable": r"K(i,j)=k_y(j)\,k_x(i)",
+}
+
+META = AlgorithmMeta(
+    id="gaussian_blur", name="Gaussian Blur", category_id="spatial_filtering", difficulty="beginner",
+    summary="Smooth an image with a bell-shaped weighted average: nearby pixels count more than distant ones.",
+    math_concept="G(x,y) = exp(−(x²+y²)/2σ²) / 2πσ²",
+    applications=["Noise reduction before edge detection", "Scale-space and image pyramids (SIFT, Laplacian pyramid)",
+                  "Background softening and privacy blurring", "Anti-aliasing before downsampling"],
+    input_types=["RGB (8-bit)", "Grayscale (8-bit)"],
+    visualizations=["image_pair", "difference_image", "kernel_matrix", "kernel_heatmap", "kernel_surface",
+                    "neighborhood_inspector", "calculation_table", "equation", "histogram", "stats_table",
+                    "stage_timeline", "kernel_animation"],
+    metrics=["mean", "std", "min", "max", "mean_abs_difference", "rmse", "psnr", "ssim", "edge_energy"],
+    supports_pixel_inspector=True, supports_region_animation=True,
+    params=[
+        ParamDef(id="kernel_size", label="Kernel size", type="integer", default=5, min=3, max=31, step=2, odd_only=True,
+                 description="Width and height of the square window (odd). Bigger windows can include more of the bell, so more smoothing is possible."),
+        ParamDef(id="sigma_x", label="Sigma X (σx)", type="number", default=1.0, min=0.1, max=20.0, step=0.1,
+                 description="Horizontal spread of the Gaussian in pixels. Larger σ = stronger blur. If σ is large compared with the window, the kernel is truncated."),
+        ParamDef(id="link_sigma", label="Link σy to σx", type="boolean", default=True,
+                 description="When on, σy = σx (a round, isotropic blur). Turn off for a directional blur."),
+        ParamDef(id="sigma_y", label="Sigma Y (σy)", type="number", default=1.0, min=0.1, max=20.0, step=0.1,
+                 disabled_when="link_sigma",
+                 description="Vertical spread of the Gaussian in pixels."),
+        ParamDef(id="border", label="Border handling", type="select", default="reflect101",
+                 options=[ParamOption(k, v["label"]) for k, v in BORDER_MODES.items()],
+                 description="How pixels outside the image are invented so edge pixels still get a full neighbourhood."),
+    ],
+    stages=[
+        StageDef("input", "Original image", "image", "The decoded 8-bit input."),
+        StageDef("kernel", "Kernel generation", "matrix", "Weights computed from the Gaussian formula, then normalised."),
+        StageDef("padding", "Border padding", "image", "The image extended by r pixels using the chosen border mode."),
+        StageDef("neighborhood", "Neighbourhood selection", "on_demand", "The k×k block around one chosen pixel."),
+        StageDef("weighted", "Weighted multiplication", "on_demand", "Element-wise product of neighbourhood and kernel."),
+        StageDef("sum", "Summation and rounding", "on_demand", "Sum, round half-to-even, clip to 0-255."),
+        StageDef("convolution", "Convolution across the image", "image", "Every pixel processed: the blurred output."),
+        StageDef("difference", "Difference from original", "image", "Absolute difference, amplified for visibility."),
+    ],
+    content={
+        "tagline": "Every pixel becomes a weighted average of its neighbours.",
+        "what": "Gaussian blur replaces each pixel with a weighted average of the pixels around it. The weights follow a bell curve, so the pixel itself and its nearest neighbours matter most and far-away pixels barely count.",
+        "why": "Real images contain tiny random variations (noise) and very fine detail. Averaging neighbours cancels random noise and removes detail smaller than the blur width, which makes later steps - edge detection, feature detection, downsampling - more stable.",
+        "how": [
+            "Choose a window size k (odd) and a spread σ.",
+            "Compute a weight for every window position from the Gaussian formula; divide by the total so the weights sum to 1.",
+            "For each pixel, lay the window over its neighbourhood and multiply each neighbour by its weight.",
+            "Add the products. Round and clip to 0-255 - that is the new pixel.",
+            "Pixels near the border lack neighbours, so the border mode decides what to use instead.",
+        ],
+        "deep": [
+            "Because the 2-D Gaussian equals the product of two 1-D Gaussians, K(i,j)=ky(j)·kx(i), the blur can run as a horizontal pass followed by a vertical pass. This is mathematically identical but costs O(k) instead of O(k²) per pixel. VisionLab's full-image blur uses this; the pixel inspector evaluates the full 2-D sum so you can verify it.",
+            "Gaussian blur is a low-pass filter. Its frequency response is itself a Gaussian with width 1/σ: increasing σ in space lowers the cut-off frequency.",
+            "The infinite Gaussian is truncated to the window. If the window is small compared with σ (rule of thumb: radius ≥ 3σ) the truncation noticeably changes the result; normalising keeps brightness unchanged but the blur is weaker than the ideal Gaussian.",
+            "Repeated Gaussian blurs combine: blurring with σ₁ then σ₂ equals one blur with σ = √(σ₁²+σ₂²).",
+        ],
+        "terminology": [
+            {"term": "Kernel", "definition": "The small grid of weights slid over the image."},
+            {"term": "Convolution", "definition": "Multiply-and-add of a kernel with an image neighbourhood. (For a symmetric kernel such as this one it equals correlation.)"},
+            {"term": "Sigma (σ)", "definition": "Standard deviation of the Gaussian, in pixels - the 'width' of the blur."},
+            {"term": "Normalisation", "definition": "Dividing weights by their sum so overall brightness is preserved."},
+            {"term": "Border mode", "definition": "The rule used to supply pixels outside the image."},
+        ],
+        "checks": [
+            {"q": "You double σ but keep the same window size. What can limit the blur?",
+             "a": "The window truncates the bell. Once the radius is much smaller than about 3σ, adding more σ barely blurs more."},
+            {"q": "Why must the kernel weights sum to 1?",
+             "a": "So a flat region keeps its brightness: Σ K·c = c·ΣK = c."},
+            {"q": "Which border mode darkens the edges of the image?",
+             "a": "Constant zero: black pixels outside the image pull border averages toward 0."},
+        ],
+        "lessons": [
+            {"title": "Barely blur", "text": "With σ = 0.5 the centre weight dominates (about 0.62 in a 3×3 window). Little smoothing happens.",
+             "params": {"kernel_size": 3, "sigma_x": 0.5, "link_sigma": True, "border": "reflect101"}},
+            {"title": "A gentle blur", "text": "The default: a 5×5 window with σ = 1. Compare the difference image - changes concentrate on edges and texture.",
+             "params": {"kernel_size": 5, "sigma_x": 1.0, "link_sigma": True, "border": "reflect101"}},
+            {"title": "A strong blur", "text": "A 15×15 window with σ = 3 gives a radius of 7 ≈ 2.3σ: almost the whole bell fits.",
+             "params": {"kernel_size": 15, "sigma_x": 3.0, "link_sigma": True, "border": "reflect101"}},
+            {"title": "A truncated bell", "text": "σ = 6 inside a 5×5 window: the weights are almost equal because only the flat top of the bell fits. It behaves like a mean filter.",
+             "params": {"kernel_size": 5, "sigma_x": 6.0, "link_sigma": True, "border": "reflect101"}},
+            {"title": "Directional blur", "text": "Unlink σ: wide in x, narrow in y. Vertical edges blur, horizontal ones stay sharp.",
+             "params": {"kernel_size": 21, "sigma_x": 6.0, "link_sigma": False, "sigma_y": 0.6, "border": "reflect101"}},
+            {"title": "Dark borders", "text": "Constant-zero borders pull edge pixels toward black. Click a corner pixel to see the black cells inside its neighbourhood.",
+             "params": {"kernel_size": 21, "sigma_x": 5.0, "link_sigma": True, "border": "constant"}},
+        ],
+        "limitations": "Gaussian blur smooths edges as much as noise - it is not edge-preserving (see Bilateral Filter, planned).",
+    },
+)

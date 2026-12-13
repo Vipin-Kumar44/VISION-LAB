@@ -1,0 +1,5 @@
+# Deep-learning extras (Phase 6+). Large download (~200MB+). Install only when needed:
+#   uv pip install -r requirements-dl.txt
+# Resolves on Python 3.14 via PyPI (checked with a dry run).
+torch==2.15.0
+torchvision==0.29.2

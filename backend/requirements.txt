@@ -1,0 +1,16 @@
+# VisionLab backend - Python 3.11
+# Newest releases that support 3.11 (checked on CPython 3.11.18).
+# NumPy/SciPy are capped by their own 3.11 support (NumPy 2.5 / SciPy 1.18 need Python >= 3.12).
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.33
+pydantic==2.14.2
+numpy==2.4.6
+scipy==1.17.1
+pillow==13.0.0
+opencv-contrib-python-headless==5.0.0.93
+scikit-image==0.26.0
+torch==2.15.0
+torchvision==0.29.2
+pytest==9.2.0
+httpx==0.28.1
